@@ -1,0 +1,22 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json",
+    "location": "asia-south1"
+  },
+  "auth": {
+    "providers": {
+      "anonymous": true,
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Game | SNI",
+        "supportEmail": "gemini.mee01@gmail.com",
+        "authorizedRedirectUris": [
+          "https://game-sni-org-in.firebaseapp.com/__/auth/handler",
+          "https://game.sni.org.in/__/auth/handler",
+          "https://sni.org.in/__/auth/handler"
+        ]
+      }
+    }
+  }
+}
