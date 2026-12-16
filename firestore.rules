@@ -81,13 +81,22 @@ service cloud.firestore {
     //   - gameTitle: string (required, 1..80 chars)
     //   - name: string (required, 1..60 chars)
     //   - mode: string (required, in ['individual', 'battle', 'group'])
-    //   - stage: int (required, 1..1000)
+    //   - stage: int (required, 1..1189)
     //   - seed: int (required, 0..2147483647, immutable)
     //   - status: string (required, in ['open', 'ended'])
     //   - createdAt: int (required, > 0, immutable)
     //   - updatedAt: int (optional, > 0)
     //   - endedAt: int (optional, > 0)
     //   - allowAdminHints: bool (optional)
+    //
+    // Collection: biblequiz_leaderboard
+    // Document ID: {playerId} (1..128 chars)
+    // Fields:
+    //   - name: string (required, 1..60 chars)
+    //   - email: string (optional, <= 120 chars)
+    //   - highestStage: int (required, 1..1189)
+    //   - solvedCount: int (required, 0..1189)
+    //   - updatedAt: int (required) - epoch ms timestamp
     //
     // ===============================================================
 
@@ -248,13 +257,23 @@ service cloud.firestore {
         validStringLength('gameTitle', 1, 80) &&
         validStringLength('name', 1, 60) &&
         data.mode is string && data.mode in ['individual', 'battle', 'group'] &&
-        data.stage is int && data.stage >= 1 && data.stage <= 1000 &&
+        data.stage is int && data.stage >= 1 && data.stage <= 1189 &&
         data.seed is int && data.seed >= 0 && data.seed <= 2147483647 &&
         data.status is string && data.status in ['open', 'ended'] &&
         data.createdAt is int && data.createdAt > 0 &&
         (!('updatedAt' in data) || (data.updatedAt is int && data.updatedAt > 0)) &&
         (!('endedAt' in data) || (data.endedAt is int && data.endedAt > 0)) &&
         (!('allowAdminHints' in data) || data.allowAdminHints is bool);
+    }
+
+    function isValidBibleQuizLeaderboardEntry(data) {
+      return hasOnlyAllowedFields(['name', 'email', 'highestStage', 'solvedCount', 'updatedAt']) &&
+        hasRequiredFields(['name', 'highestStage', 'solvedCount', 'updatedAt']) &&
+        validStringLength('name', 1, 60) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        data.highestStage is int && data.highestStage >= 1 && data.highestStage <= 1189 &&
+        data.solvedCount is int && data.solvedCount >= 0 && data.solvedCount <= 1189 &&
+        data.updatedAt is int;
     }
 
     // ===============================================================
@@ -311,6 +330,13 @@ service cloud.firestore {
       allow update: if isValidUniversalGameRoom(request.resource.data, roomId) &&
         areImmutableFieldsUnchanged(['id', 'gameId', 'seed', 'createdAt']);
       allow delete: if true;
+    }
+
+    // Bible Quiz Arena 1,189-stage leaderboard entries
+    match /biblequiz_leaderboard/{playerId} {
+      allow read, delete: if true;
+      allow create, update: if playerId.size() >= 1 && playerId.size() <= 128 &&
+        isValidBibleQuizLeaderboardEntry(request.resource.data);
     }
 
     // Default deny for all other collections and subcollections
