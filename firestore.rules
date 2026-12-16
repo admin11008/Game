@@ -9,10 +9,12 @@ service cloud.firestore {
     //
     // Project: game-sni-org-in (static GitHub Pages client using Firestore REST API v1)
     // Auth Context: Client REST requests currently omit Firebase Auth Bearer tokens
-    // (request.auth == null). Word Search Free Game rooms & guest play explicitly
-    // require unauthenticated guest access. Therefore, the four active collections
-    // below permit unauthenticated REST reads/writes with strict schema, type, enum,
-    // immutability, and size bounds, while all other paths are denied by default.
+    // (request.auth == null). Word Search Free Game rooms, Universal Game Hub rooms,
+    // and guest play explicitly require unauthenticated guest access. Therefore, the
+    // active collections below permit unauthenticated REST reads/writes with strict
+    // schema, type, enum, immutability, and size bounds, while admin-only deletes
+    // on player/leaderboard collections require Firebase Auth email admin11008@gmail.com,
+    // and all other paths are denied by default.
     //
     // Collection: game_players
     // Document ID: {playerId} (sanitized identifier slug, e.g., email_<uid> / google_<uid>)
@@ -71,6 +73,22 @@ service cloud.firestore {
     //   - status: string (required, in ['open', 'ended'])
     //   - createdAt: int (required, > 0, immutable)
     //
+    // Collection: game_rooms
+    // Document ID: {roomId} (1..128 chars)
+    // Fields:
+    //   - id: string (required, == roomId, 1..128 chars, immutable)
+    //   - gameId: string (required, 1..64 chars, immutable)
+    //   - gameTitle: string (required, 1..80 chars)
+    //   - name: string (required, 1..60 chars)
+    //   - mode: string (required, in ['individual', 'battle', 'group'])
+    //   - stage: int (required, 1..1000)
+    //   - seed: int (required, 0..2147483647, immutable)
+    //   - status: string (required, in ['open', 'ended'])
+    //   - createdAt: int (required, > 0, immutable)
+    //   - updatedAt: int (optional, > 0)
+    //   - endedAt: int (optional, > 0)
+    //   - allowAdminHints: bool (optional)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -79,6 +97,12 @@ service cloud.firestore {
 
     function isAuthenticated() {
       return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        'email' in request.auth.token &&
+        request.auth.token.email == 'admin11008@gmail.com';
     }
 
     function isOwner(userId) {
@@ -209,6 +233,30 @@ service cloud.firestore {
         data.createdAt is int && data.createdAt > 0;
     }
 
+    function isValidUniversalGameRoom(data, roomId) {
+      return roomId.size() >= 1 && roomId.size() <= 128 &&
+        hasOnlyAllowedFields([
+          'id', 'gameId', 'gameTitle', 'name', 'mode', 'stage',
+          'seed', 'status', 'createdAt', 'updatedAt', 'endedAt', 'allowAdminHints'
+        ]) &&
+        hasRequiredFields([
+          'id', 'gameId', 'gameTitle', 'name', 'mode', 'stage',
+          'seed', 'status', 'createdAt'
+        ]) &&
+        data.id is string && data.id == roomId && data.id.size() >= 1 && data.id.size() <= 128 &&
+        validStringLength('gameId', 1, 64) &&
+        validStringLength('gameTitle', 1, 80) &&
+        validStringLength('name', 1, 60) &&
+        data.mode is string && data.mode in ['individual', 'battle', 'group'] &&
+        data.stage is int && data.stage >= 1 && data.stage <= 1000 &&
+        data.seed is int && data.seed >= 0 && data.seed <= 2147483647 &&
+        data.status is string && data.status in ['open', 'ended'] &&
+        data.createdAt is int && data.createdAt > 0 &&
+        (!('updatedAt' in data) || (data.updatedAt is int && data.updatedAt > 0)) &&
+        (!('endedAt' in data) || (data.endedAt is int && data.endedAt > 0)) &&
+        (!('allowAdminHints' in data) || data.allowAdminHints is bool);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -222,7 +270,7 @@ service cloud.firestore {
         isValidGamePlayer(request.resource.data) &&
         (!('identifier' in resource.data) || !('identifier' in request.resource.data) ||
          request.resource.data.identifier == resource.data.identifier);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // Word Search 1000-stage leaderboard entries
@@ -233,7 +281,7 @@ service cloud.firestore {
       allow update: if playerId.size() >= 1 && playerId.size() <= 128 &&
         isValidLeaderboardEntry(request.resource.data) &&
         request.resource.data.identifier == resource.data.identifier;
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // Live multiplayer & free-room sync state
@@ -253,6 +301,15 @@ service cloud.firestore {
       allow create: if isValidFreeRoom(request.resource.data, roomId);
       allow update: if isValidFreeRoom(request.resource.data, roomId) &&
         areImmutableFieldsUnchanged(['id', 'seed', 'createdAt']);
+      allow delete: if true;
+    }
+
+    // Universal Game Hub rooms across all games (Word Search + upcoming games)
+    match /game_rooms/{roomId} {
+      allow read: if true;
+      allow create: if isValidUniversalGameRoom(request.resource.data, roomId);
+      allow update: if isValidUniversalGameRoom(request.resource.data, roomId) &&
+        areImmutableFieldsUnchanged(['id', 'gameId', 'seed', 'createdAt']);
       allow delete: if true;
     }
 
